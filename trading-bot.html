@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trading bot case study</title>
+<meta name="claude:search" content="Case study of a trading bot that sends TradingView alerts to Binance Futures. Explains lost answers, four live failures, the design rules and the stress test results with bars. Green page with a transit-line diagram.">
+<meta name="description" content="How I made a TradingView to Binance Futures bot survive lost answers, and how I tested it.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&family=Inter:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css"></head><body>
+<header class="hero"><div class="in"><nav><b>Ahadi Siregar</b><a href="index.html">Home</a><a href="#tests">Tests</a><a href="#contact">Contact</a></nav>
+<h1>What happens when the exchange doesn't answer?</h1>
+<p>I built a bot that turns TradingView alerts into Binance Futures orders. Then I made a fake exchange that loses answers, to see whether my trades would stay protected.</p>
+<ol class="route"><li><b>TradingView</b>The indicator sends an alert</li><li><b>Cloudflare</b>A relay passes the order on</li><li><b>Python bot</b>Sizes the trade and places its stop</li><li><b>Binance</b>Holds the orders and the position</li></ol>
+<div class="lost"><div><b>The answer that never comes back.</b> Did the order go through or not?</div></div></div></header>
+<main><section><div class="in"><h2>The result</h2>
+<p>The new version of the bot went through 120 random runs on a simulated Binance. In half of them, 3% of the answers failed or got lost. In the other half, 12% did. Every run ended with no leftover orders and no leftover positions, and no trade was liquidated before its stop.</p>
+<p>The same tests found a bug in the version I was already running with real money: if one answer got lost at the wrong moment, a stop or target order could stay on the exchange after its trade had closed.</p></div></section>
+<section><div class="in"><h2>One lost answer, two possible truths</h2>
+<p>The bot sends an order and the connection drops. Either the order never arrived, or it arrived and only the reply was lost. From the bot's side both look the same.</p>
+<div class="two"><div class="note"><h3>If the bot assumes it failed</h3><p>The order may fill later. Now there is a position that nobody is watching, with no stop loss.</p></div><div class="note"><h3>If the bot sends it again</h3><p>There may be two orders, and twice the risk that was planned.</p></div></div></div></section>
+<section><div class="in"><h2>What went wrong in live trading</h2>
+<p>The bot ran on Binance Demo from about 10 November 2026 and went live on 26 November. Demo had looked fine. Live trading brought four problems.</p>
+<ul class="plain">
+<li><h3>Orders refused on day one</h3><p>Binance refused three of the first four orders with error -4192, which mentions a "cooling-off period". The real reason was timing: a coin's margin settings had changed a moment earlier, and Binance needs 1 to 3 seconds before it accepts an order. The bot now waits two seconds and tries again.</p></li>
+<li><h3>"Not found" didn't mean gone</h3><p>Binance sometimes answered "not found" for an order that existed. The bot dropped the trade, the order filled, and the position had no stop loss. This cost real money. One "not found" is no longer enough to drop a trade.</p></li>
+<li><h3>The server clock jumped</h3><p>The server's clock moved by 12 to 22 seconds more than once, and Binance rejects requests with the wrong time. The bot now keeps its own copy of Binance's time.</p></li>
+<li><h3>The safety net was too eager</h3><p>I added a check that closes any position without a stop. Its first version could also close positions that already had one, so it now looks for an existing stop first.</p></li></ul></div></section>
+<section><div class="in"><h2>Four rules that fixed the design</h2><div class="two">
+<div><h3>Write it down before sending</h3><p>The trade is saved before its order goes out, so a lost answer can't create an order the bot doesn't know about.</p></div>
+<div><h3>Give every order a fixed name</h3><p>The bot can always ask about that exact order instead of guessing.</p></div>
+<div><h3>Don't trust silence</h3><p>A timeout means "unknown", never "failed". The bot keeps checking until it gets a clear answer.</p></div>
+<div><h3>Finish only when it's confirmed</h3><p>A trade is closed when the exchange confirms that none of its orders are left.</p></div></div>
+<p style="margin-top:28px">The new version also runs two strategies in one account. Binance merges trades on the same coin and side into one position, so the bot keeps a separate size, stop and target for each trade and adds margin when the merged position needs it.</p></div></section>
+<section id="tests"><div class="in"><h2>Trusting every answer breaks quickly</h2>
+<p>For this page I also made a small demo with a random dummy strategy. Two bots trade the same 60 random markets. One believes that no answer means "it didn't happen". The other follows the four rules. Each bar shows how many of the 60 runs ended clean.</p>
+<h3 style="margin-top:26px">Nothing fails</h3><div class="bar"><b>Trusting bot</b><i style="--w:100%;--c:var(--coral)"></i><em>60 of 60</em></div><div class="bar"><b>Checking bot</b><i style="--w:100%;--c:var(--link)"></i><em>60 of 60</em></div>
+<h3 style="margin-top:26px">3% of requests fail</h3><div class="bar"><b>Trusting bot</b><i style="--w:10%;--c:var(--coral)"></i><em>6 of 60</em></div><div class="bar"><b>Checking bot</b><i style="--w:100%;--c:var(--link)"></i><em>60 of 60</em></div>
+<h3 style="margin-top:26px">12% of requests fail</h3><div class="bar"><b>Trusting bot</b><i style="--w:0%;--c:var(--coral)"></i><em>0 of 60, with 146 leftover orders and 343 wrong positions</em></div><div class="bar"><b>Checking bot</b><i style="--w:100%;--c:var(--link)"></i><em>60 of 60</em></div>
+<p style="margin-top:24px">The checking bot isn't instant. In this demo a position waited at most 7 checks for its stop. In the tests of my real bot, the longest wait was about 5 checks, or 25 seconds.</p></div></section>
+<section><div class="in"><h2>What this doesn't prove</h2>
+<p>A simulation only contains the failures I thought of. The new version still has to pass Binance Demo before it goes live, and the older version keeps running until then.</p>
+<p>None of this says that a strategy makes money. These tests are about one thing: whether the bot does what it was told when the connection doesn't cooperate.</p></div></section>
+<section><div class="in"><h2>My part</h2>
+<p>I designed the trading rules and the risk limits, run the system, traced the live failures from logs and Binance's replies, and decided what went live. Every new version was tested before use.</p>
+<p>Built with Pine Script, Python, Cloudflare Workers and the Binance Futures API, on a Windows server.</p>
+<p><small>This is an engineering case study, not financial advice. Futures trading can lose more than you expect.</small></p></div></section></main>
+<footer id="contact"><div class="in"><p><b>Ahadi Siregar</b>, Indonesia</p><p><a href="https://github.com/ahadisiregar">GitHub: ahadisiregar</a> &nbsp; <a href="https://x.com/ahadisiregar">X: @ahadisiregar</a></p></div></footer>
+</body></html>
